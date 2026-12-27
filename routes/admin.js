@@ -42,4 +42,43 @@ router.get('/stats', requireAdmin, async (req, res) => {
   })
 })
 
+// GET /api/admin/customers  (all customers with booking summary)
+router.get('/customers', requireAdmin, async (req, res) => {
+  const [rows] = await db.query(`
+    SELECT u.id, u.name, u.email, u.created_at AS joined,
+           COUNT(a.id) AS bookings,
+           COALESCE(SUM(a.status = 'Completed'), 0) AS completed,
+           COALESCE(SUM(a.status = 'Cancelled'), 0) AS cancelled,
+           COALESCE(SUM(CASE WHEN a.status = 'Completed' THEN s.price END), 0) AS spent,
+           MAX(CASE WHEN a.status <> 'Cancelled' THEN a.appointment_date END) AS lastVisit
+    FROM users u
+    LEFT JOIN appointments a ON a.user_id = u.id
+    LEFT JOIN services s ON s.id = a.service_id
+    WHERE u.role = 'customer'
+    GROUP BY u.id
+    ORDER BY u.created_at DESC`)
+  res.json(rows.map((r) => ({
+    ...r,
+    bookings: Number(r.bookings),
+    completed: Number(r.completed),
+    cancelled: Number(r.cancelled),
+    spent: Number(r.spent),
+  })))
+})
+
+// GET /api/admin/customers/:id/bookings  (one customer's booking history)
+router.get('/customers/:id/bookings', requireAdmin, async (req, res) => {
+  const [rows] = await db.query(
+    `SELECT a.id, a.appointment_date AS date, TIME_FORMAT(a.start_time, '%H:%i') AS time, a.status,
+            s.name AS serviceName, s.price, st.name AS stylistName
+     FROM appointments a
+     JOIN services s ON s.id = a.service_id
+     LEFT JOIN staff st ON st.id = a.staff_id
+     WHERE a.user_id = ?
+     ORDER BY a.appointment_date DESC, a.start_time DESC`,
+    [req.params.id]
+  )
+  res.json(rows)
+})
+
 export default router
