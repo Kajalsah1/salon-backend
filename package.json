@@ -4,8 +4,8 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "dev": "nodemon server.js",
-    "start": "node server.js"
+    "dev": "TZ=Asia/Kathmandu nodemon server.js",
+    "start": "TZ=Asia/Kathmandu node server.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
