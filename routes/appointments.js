@@ -6,12 +6,20 @@ const router = Router()
 
 const SLOTS = ['10:00', '10:45', '11:30', '12:15', '13:00', '13:45', '14:30', '15:15', '16:00', '16:45', '17:30', '18:15']
 const CLOSING = 19 * 60 // 7 PM
-const STATUSES = ['Pending', 'Confirmed', 'Completed', 'Cancelled']
+const STATUSES = ['Pending', 'Confirmed', 'Completed', 'Cancelled', 'No-show']
+const NOTICE_HOURS = Number(process.env.CANCEL_NOTICE_HOURS || 2) // minimum notice to cancel or reschedule
 
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
 const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const dayOfWeek = (date) => new Date(date + 'T00:00:00').getDay()
+
+// True if the appointment starts in less than NOTICE_HOURS from now
+function withinNotice(date, time) {
+  const start = new Date(`${date}T${time}:00`)
+  return start.getTime() - Date.now() < NOTICE_HOURS * 60 * 60 * 1000
+}
+const noticeError = `Changes can only be made up to ${NOTICE_HOURS} hours before the appointment. Please call the salon.`
 
 function isBookableDate(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
@@ -102,19 +110,24 @@ router.get('/mine', requireAuth, async (req, res) => {
      WHERE a.user_id = ? ORDER BY a.appointment_date DESC, a.start_time DESC`,
     [req.user.id]
   )
-  res.json(rows)
+  res.json(rows.map((r) => ({
+    ...r,
+    canChange: ['Pending', 'Confirmed'].includes(r.status) && !withinNotice(r.date, r.time),
+  })))
 })
 
 // PATCH /api/appointments/:id/reschedule  (customer moves own booking)
 router.patch('/:id/reschedule', requireAuth, async (req, res) => {
   const { date, time, staffId = null } = req.body
   const [rows] = await db.query(
-    `SELECT a.id, s.duration_min FROM appointments a JOIN services s ON s.id = a.service_id
+    `SELECT a.id, a.appointment_date AS date, TIME_FORMAT(a.start_time, '%H:%i') AS time, s.duration_min
+     FROM appointments a JOIN services s ON s.id = a.service_id
      WHERE a.id = ? AND a.user_id = ? AND a.status IN ('Pending', 'Confirmed')`,
     [req.params.id, req.user.id]
   )
   const appt = rows[0]
   if (!appt) return res.status(404).json({ error: 'Booking not found or cannot be rescheduled' })
+  if (withinNotice(appt.date, appt.time)) return res.status(400).json({ error: noticeError })
   if (!isBookableDate(date)) return res.status(400).json({ error: 'The salon is closed on that date' })
   if (!SLOTS.includes(time)) return res.status(400).json({ error: 'Invalid time slot' })
 
@@ -132,14 +145,18 @@ router.patch('/:id/reschedule', requireAuth, async (req, res) => {
   res.json(await getBooking(appt.id))
 })
 
-// PATCH /api/appointments/:id/cancel
+// PATCH /api/appointments/:id/cancel  (customer cancels own booking)
 router.patch('/:id/cancel', requireAuth, async (req, res) => {
-  const [result] = await db.query(
-    `UPDATE appointments SET status = 'Cancelled'
+  const [rows] = await db.query(
+    `SELECT id, appointment_date AS date, TIME_FORMAT(start_time, '%H:%i') AS time FROM appointments
      WHERE id = ? AND user_id = ? AND status IN ('Pending', 'Confirmed')`,
     [req.params.id, req.user.id]
   )
-  if (!result.affectedRows) return res.status(404).json({ error: 'Booking not found or cannot be cancelled' })
+  const appt = rows[0]
+  if (!appt) return res.status(404).json({ error: 'Booking not found or cannot be cancelled' })
+  if (withinNotice(appt.date, appt.time)) return res.status(400).json({ error: noticeError })
+
+  await db.query(`UPDATE appointments SET status = 'Cancelled' WHERE id = ?`, [appt.id])
   res.json({ ok: true })
 })
 

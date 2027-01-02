@@ -6,6 +6,7 @@ import serviceRoutes from './routes/services.js'
 import staffRoutes from './routes/staff.js'
 import appointmentRoutes from './routes/appointments.js'
 import adminRoutes from './routes/admin.js'
+import staffPortalRoutes from './routes/staffPortal.js'
 
 const app = express()
 app.use(cors({ origin: 'http://localhost:5173' }))
@@ -17,6 +18,7 @@ app.use('/api/services', serviceRoutes)
 app.use('/api/staff', staffRoutes)
 app.use('/api/appointments', appointmentRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api/staff-portal', staffPortalRoutes)
 
 // 404 for unknown API routes
 app.use((req, res) => res.status(404).json({ error: 'Not found' }))

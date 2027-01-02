@@ -19,3 +19,11 @@ export function requireAdmin(req, res, next) {
     next()
   })
 }
+
+// Stylists who have a staff login
+export function requireStaff(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user.role !== 'staff') return res.status(403).json({ error: 'Staff only' })
+    next()
+  })
+}
